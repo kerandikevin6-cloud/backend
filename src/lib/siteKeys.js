@@ -8,6 +8,9 @@
      rivonbinary.com   RIVON_PAYHERO_BASIC_TOKEN
                        (or RIVON_PAYHERO_API_USERNAME + RIVON_PAYHERO_API_PASSWORD)
                        RIVON_PAYHERO_CHANNEL_ID
+                       RIVON_AFRICASTALKING_USERNAME
+                       RIVON_AFRICASTALKING_API_KEY
+                       RIVON_AFRICASTALKING_SENDER_ID (optional)
 
    Until a site's own keys are set it uses the shared ones, so nothing
    stops working in between. The token and the channel are taken as a
@@ -66,5 +69,49 @@ export function payheroOwners(sharedToken) {
     return c.owner === 'shared'
       ? `${host}: shared account (${prefix}_PAYHERO_* not set)`
       : `${host}: own account, channel ${c.channelId || 'NOT SET — its M-Pesa will refuse'}`;
+  });
+}
+
+/* ---------------- SMS ----------------
+   A site with its own Africa's Talking app texts through it, whatever the
+   shared gateway is: Celcom or Africa's Talking, SMS_PROVIDER does not
+   reach a site's own account. Username and key are taken as a pair, as
+   they are for the shared one; half a pair is the shared account, and the
+   boot log says so. */
+function siteAt(site) {
+  const prefix = site && PREFIXES[String(site).toLowerCase().replace(/^www\./, '')];
+  if (!prefix) return { prefix: null, username: '', apiKey: '', senderId: '' };
+  return {
+    prefix,
+    username: own(prefix, 'AFRICASTALKING_USERNAME'),
+    apiKey: own(prefix, 'AFRICASTALKING_API_KEY'),
+    senderId: own(prefix, 'AFRICASTALKING_SENDER_ID')
+  };
+}
+
+/**
+ * The Africa's Talking account a site texts through, when it has its own.
+ * @returns {{ username, apiKey, senderId, owner } | null}  null means the
+ *   site uses the shared gateway.
+ */
+export function africastalkingFor(site) {
+  const c = siteAt(site);
+  if (!c.prefix || !c.username || !c.apiKey) return null;
+  return { username: c.username, apiKey: c.apiKey, senderId: c.senderId, owner: c.prefix };
+}
+
+/** For the boot log: which sites text through their own account. */
+export function smsOwners() {
+  return Object.entries(PREFIXES).map(([host, prefix]) => {
+    const c = siteAt(host);
+    if (c.username && c.apiKey) {
+      return `${host}: own Africa's Talking (${c.username === 'sandbox' ? 'sandbox' : 'live'}), ` +
+        `sender ${(c.username !== 'sandbox' && c.senderId) || 'AFRICASTKNG'}`;
+    }
+    if (c.username || c.apiKey) {
+      return `${host}: shared gateway — ${prefix}_AFRICASTALKING_USERNAME and ` +
+        `${prefix}_AFRICASTALKING_API_KEY are required together`;
+    }
+    return `${host}: shared gateway (${prefix}_AFRICASTALKING_* not set)`;
   });
 }

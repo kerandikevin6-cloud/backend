@@ -12,8 +12,8 @@ import { notFound, badRequest, conflict, forbidden, HttpError } from '../lib/err
 import { reconcile } from './deposits.routes.js';
 import { checkAll } from '../services/health.js';
 import * as demo from '../services/mpesaDemo.js';
-import { sendSms, smsConfigured, smsSender, smsProvider } from '../services/sms.js';
-import { testMessage, messageFor } from '../services/mpesaSms.js';
+import { sendSms, smsConfigured, smsSender, smsProvider, smsOwner, smsLine } from '../services/sms.js';
+import { testMessage, messageFor, siteOfUser } from '../services/mpesaSms.js';
 import { events } from '../lib/events.js';
 import { newReference } from '../lib/reference.js';
 import { env, corsOrigins, payheroAuthSource, smsSource } from '../config/env.js';
@@ -1277,7 +1277,10 @@ router.post('/users/:id/wallet/test-sms',
   validate(z.object({ phone: z.string().max(20).optional() })),
   async (req, res, next) => {
     try {
-      if (!smsConfigured()) {
+      /* The account's own site, so a Rivon customer is texted from
+         Rivon's account when it has one. */
+      const site = await siteOfUser(req.params.id);
+      if (!smsConfigured(site)) {
         throw badRequest('No SMS gateway is configured. Set either the three ' +
           'CELCOM_ settings or AFRICASTALKING_USERNAME and ' +
           'AFRICASTALKING_API_KEY on the API.');
@@ -1293,9 +1296,9 @@ router.post('/users/:id/wallet/test-sms',
         });
       }
 
-      const out = await sendSms(to, testMessage(wallet.holderName));
+      const out = await sendSms(to, testMessage(wallet.holderName), { site });
       await audit(req, 'wallet.test_sms', req.params.id, {
-        to, status: out.status, provider: out.provider || null
+        to, site, status: out.status, provider: out.provider || null, owner: out.owner || null
       });
 
       if (!out.ok) {
@@ -1308,8 +1311,9 @@ router.post('/users/:id/wallet/test-sms',
         ok: out.ok,
         status: out.status,
         detail: out.detail,
-        provider: out.provider || smsProvider(),
-        sender: smsSender(),
+        provider: out.provider || smsProvider(site),
+        sender: smsSender(site),
+        account: smsOwner(site),
         to
       });
     } catch (err) { next(err); }
@@ -1428,9 +1432,10 @@ router.post('/copy-keys/:id/revoke',
    usually the one answering the customer, not the one with the keys. */
 router.get('/health', async (req, res, next) => {
   try {
-    const services = await checkAll();
+    const services = await checkAll(req.scope || null);
     if (req.scope) {
-      return res.json({ ok: true, services, app: { env: env.NODE_ENV },
+      return res.json({ ok: true, services,
+        app: { env: env.NODE_ENV, smsGateway: smsLine(req.scope) },
         checkedAt: new Date().toISOString() });
     }
     res.json({
@@ -1488,7 +1493,10 @@ router.post('/system/test-sms',
   })),
   async (req, res, next) => {
     try {
-      if (!smsConfigured()) {
+      /* A site's own console tests that site's account; the main console
+         tests the shared one. */
+      const site = req.scope || null;
+      if (!smsConfigured(site)) {
         throw badRequest('No SMS gateway is configured. Set either the three ' +
           'CELCOM_ settings or AFRICASTALKING_USERNAME and ' +
           'AFRICASTALKING_API_KEY on the API.');
@@ -1510,11 +1518,11 @@ router.post('/system/test-sms',
           }, { holderName: holder }, 0)
         : testMessage(holder);
 
-      const out = await sendSms(req.body.phone, message);
+      const out = await sendSms(req.body.phone, message, { site });
 
       await audit(req, 'system.test_sms', null, {
         to: req.body.phone, kind: req.body.kind,
-        status: out.status, provider: out.provider || null
+        site, status: out.status, provider: out.provider || null, owner: out.owner || null
       });
 
       if (!out.ok) {
@@ -1531,9 +1539,11 @@ router.post('/system/test-sms',
         ok: out.ok,
         status: out.status,
         detail: out.detail,
-        provider: out.provider || smsProvider(),
-        sender: smsSender(),
-        gateway: smsSource,
+        provider: out.provider || smsProvider(site),
+        sender: smsSender(site),
+        account: smsOwner(site),
+        /* A site's console is told about its own account, in one line. */
+        gateway: site ? smsLine(site) : smsSource,
         messageId: out.messageId || null,
         to: req.body.phone,
         message

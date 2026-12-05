@@ -137,9 +137,9 @@ export function checkPayments() {
   });
 }
 
-export async function checkAll() {
+export async function checkAll(site) {
   const [supabase, paystack, payhero, sms, payments] = await Promise.all([
-    checkSupabase(), checkPaystack(), checkPayhero(), checkSms(), checkPayments()
+    checkSupabase(), checkPaystack(), checkPayhero(), checkSms(site), checkPayments()
   ]);
   return { supabase, paystack, payhero, sms, payments };
 }

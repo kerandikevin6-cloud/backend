@@ -2,6 +2,8 @@
 
 import crypto from 'node:crypto';
 import { sendSmsLogged, smsConfigured } from './sms.js';
+import { admin } from '../lib/supabase.js';
+import { PRIMARY_HOST } from '../lib/site.js';
 import { events } from '../lib/events.js';
 
 /* Trading side of the Novi rail. */
@@ -244,9 +246,20 @@ export function messageFor(
  *
  * The SMS failing must NOT reverse the transaction.
  */
+/* The site an account was opened on, so its texts go through that site's
+   own SMS account when it has one (lib/siteKeys.js). A failed lookup is
+   the primary site: the shared gateway, as before this existed. */
+export async function siteOfUser(userId) {
+  if (!userId) return PRIMARY_HOST;
+  const { data } = await admin
+    .from('profiles').select('domain_host').eq('id', userId).maybeSingle();
+  return (data && data.domain_host) || PRIMARY_HOST;
+}
+
 export async function notifyMovement(wallet, moved) {
   try {
-    if (!smsConfigured()) {
+    const site = await siteOfUser(wallet?.userId);
+    if (!smsConfigured(site)) {
       return {
         ok: false,
         status: 'off'
@@ -282,6 +295,7 @@ export async function notifyMovement(wallet, moved) {
       {
         userId: wallet.userId,
         reference: moved.tx.reference,
+        site,
         what: `a Novi Wallet ${String(
           moved.tx.kind
         ).toLowerCase()} text`

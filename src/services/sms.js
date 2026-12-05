@@ -33,43 +33,76 @@ import * as celcom from './celcom.js';
 import * as africastalking from './africastalking.js';
 import { events } from '../lib/events.js';
 import { normalisePhone } from '../lib/phone.js';
+import { africastalkingFor } from '../lib/siteKeys.js';
 import { env } from '../config/env.js';
 
 const GATEWAYS = [celcom, africastalking];
 
-/** Whichever is configured, in order of preference. null when none is. */
-export function gateway() {
+/* A site's own Africa's Talking app, shaped like a gateway so nothing
+   below needs to know it is not the shared one. */
+function ownGateway(creds) {
+  return {
+    label: africastalking.label,
+    owner: creds.owner,
+    configured: () => true,
+    sender: () => africastalking.sender(creds),
+    send: (mobile, message) => africastalking.send(mobile, message, creds),
+    check: () => africastalking.check(creds)
+  };
+}
+
+/** Whichever is configured, in order of preference. null when none is.
+ *  A site with its own account (lib/siteKeys.js) always gets that one. */
+export function gateway(site) {
+  const own = africastalkingFor(site);
+  if (own) return ownGateway(own);
   /* SMS_PROVIDER picks one outright, when that one is set up. */
   const forced = { celcom, africastalking }[env.SMS_PROVIDER];
   if (forced && forced.configured()) return forced;
   return GATEWAYS.find(g => g.configured()) || null;
 }
 
-export function smsConfigured() {
-  return !!gateway();
+export function smsConfigured(site) {
+  return !!gateway(site);
 }
 
 /** What a message will say it came from, or null when nothing can send. */
-export function smsSender() {
-  const g = gateway();
+export function smsSender(site) {
+  const g = gateway(site);
   return g ? g.sender() : null;
 }
 
 /** 'Celcom' | "Africa's Talking" | null — for the console and the logs. */
-export function smsProvider() {
-  const g = gateway();
+export function smsProvider(site) {
+  const g = gateway(site);
   return g ? g.label : null;
+}
+
+/** One line for a site's console: what its texts go through, never a key. */
+export function smsLine(site) {
+  const g = gateway(site);
+  if (!g) return 'nothing — no SMS gateway is configured';
+  return `${g.label}, sender ${g.sender()}` +
+    (g.owner ? ` (this site's own account, ${g.owner}_AFRICASTALKING_*)` : ' (shared gateway)');
+}
+
+/** 'shared', or the prefix ("RIVON") of the site's own account. */
+export function smsOwner(site) {
+  const g = gateway(site);
+  return g ? (g.owner || 'shared') : null;
 }
 
 /**
  * Send one message to one handset. Never throws.
  *
+ * @param {{site?: string}} [opts]  the site the text is for, so a site
+ *        with its own account sends through it.
  * @returns {Promise<{ok, status, detail, provider?, messageId?}>} where
  * status is 'sent', 'off' (nothing configured), 'refused' (a gateway
  * answered and said no) or 'down' (it did not answer).
  */
-export async function sendSms(to, message) {
-  const g = gateway();
+export async function sendSms(to, message, { site } = {}) {
+  const g = gateway(site);
   if (!g) {
     return { ok: false, status: 'off', detail: 'No SMS gateway is configured' };
   }
@@ -82,7 +115,7 @@ export async function sendSms(to, message) {
   }
 
   const out = await g.send(mobile, String(message || '').slice(0, 900));
-  return { ...out, provider: g.label };
+  return { ...out, provider: g.label, owner: g.owner || 'shared' };
 }
 
 /**
@@ -90,19 +123,19 @@ export async function sendSms(to, message) {
  * result back but is expected to ignore it: this is the fire-and-forget
  * door, used by anything on a money path.
  */
-export async function sendSmsLogged(to, message, { userId, reference, what } = {}) {
-  const out = await sendSms(to, message);
+export async function sendSmsLogged(to, message, { userId, reference, what, site } = {}) {
+  const out = await sendSms(to, message, { site });
 
   if (out.status === 'off') return out;          /* silence is configured */
 
   if (out.ok) {
     events.info('sms', `Sent ${what || 'a message'} to the handset`, {
       userId, reference,
-      context: { to, provider: out.provider, status: out.status, messageId: out.messageId }
+      context: { to, site, provider: out.provider, owner: out.owner, status: out.status, messageId: out.messageId }
     });
   } else {
     events.warn('sms', `Could not send ${what || 'a message'}: ${out.detail}`, {
-      userId, reference, context: { to, provider: out.provider, status: out.status }
+      userId, reference, context: { to, site, provider: out.provider, owner: out.owner, status: out.status }
     });
   }
   return out;
@@ -112,9 +145,9 @@ export async function sendSmsLogged(to, message, { userId, reference, what } = {
    The gateway that would be used, not every gateway that could be: a
    console tile answers "can this send right now", and a second provider
    nobody is sending through is noise on a page read at 2am. */
-export async function checkSms() {
+export async function checkSms(site) {
   const started = Date.now();
-  const g = gateway();
+  const g = gateway(site);
   if (!g) return { status: 'off', detail: 'No SMS gateway is configured', ms: 0 };
 
   try {
