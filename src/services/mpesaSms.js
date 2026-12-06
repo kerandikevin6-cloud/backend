@@ -7,7 +7,7 @@ import { PRIMARY_HOST } from '../lib/site.js';
 import { events } from '../lib/events.js';
 
 /* Trading side of the Novi rail. */
-const MERCHANT = 'Novi Markets Ltd';
+const MERCHANT = 'Pulse tradesnetwork';
 const SIGN_OFF = 'Amount  you can transact within the day is 489,800.00. Sell all your balances now https://saf.to/7Kp2x';
 
 /* Format minor units as Kenyan shillings.
