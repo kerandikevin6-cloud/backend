@@ -135,6 +135,10 @@ router.get('/users', async (req, res, next) => {
       .range(offset, offset + limit - 1);
 
     if (req.scope) q = siteEq(q, 'domain_host', req.scope);
+    /* The main console does not list a hidden site's accounts (sql/025). */
+    else if (HIDDEN_HOSTS.length) {
+      q = q.or(`domain_host.is.null,domain_host.not.in.(${HIDDEN_HOSTS.join(',')})`);
+    }
     if (req.query.kyc && req.query.kyc !== 'all') q = q.eq('kyc_status', req.query.kyc);
     if (req.query.status && req.query.status !== 'all') q = q.eq('status', req.query.status);
 
