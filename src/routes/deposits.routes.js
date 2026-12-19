@@ -122,6 +122,13 @@ router.post('/mpesa',
           : 'The number saved on your account does not look right. Change it in Account.',
         { phone: 'Enter the number in full, for example 0712345678' });
 
+      /* A number typed for this deposit becomes the number on file, so the
+         next deposit offers it ready-made (with "Use another" beside it)
+         rather than asking again. Never a reason for the deposit to fail. */
+      if (typed && phone !== profile?.phone) {
+        await quietly(admin.from('profiles').update({ phone }).eq('id', req.user.id));
+      }
+
       /* The fork. A VIP settles against the companion handset instead of
          against PayHero, and the customer's browser never knows the
          difference: same endpoint, same request, same shape back. The
