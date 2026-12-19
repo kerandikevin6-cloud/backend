@@ -37,13 +37,27 @@ export async function requireStaff(req, _res, next) {
     if (!authed) throw unauthorized('That session has expired. Sign in again.');
     const data = { user: authed };
 
-    const { data: profile } = await admin
+    const { data: profile, error: profileError } = await admin
       .from('profiles')
       .select('*')
       .eq('id', data.user.id)
       .single();
 
     if (!profile || !STAFF_ROLES.includes(profile.role)) {
+      /* The client is told nothing; the log is told why. A lookup that
+         failed (wrong service key, wrong project) reads very differently
+         from a profile that is simply not staff. */
+      req.log?.warn({
+        userId: data.user.id,
+        email: data.user.email,
+        reason: profileError ? 'profile lookup failed'
+          : !profile ? 'no profile row for this user id'
+          : 'role is not a staff role',
+        role: profile?.role ?? null,
+        dbError: profileError
+          ? { code: profileError.code, message: profileError.message, hint: profileError.hint }
+          : null
+      }, 'console access refused');
       /* Deliberately vague. Confirming that an endpoint exists but is
          out of reach is more than an outsider needs to know. */
       throw forbidden('This account cannot use the console.');
