@@ -24,9 +24,9 @@ import { z } from 'zod';
    and one less thing to get wrong. An env var still overrides, so a
    second project (staging, a fork) needs no code change. */
 const SUPABASE_URL = process.env.SUPABASE_URL ||
-  'https://avzuiwqkqyhsjanjwtrx.supabase.co';
+  'https://ggzkimqzdvpppxqfcfto.supabase.co';
 const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY ||
-  'sb_publishable_aGZeOzRTqbvY2P6NgEVliQ_d_rh_pvn';
+  'sb_publishable_oMiTsSCY_MKSaAsJVMrPcA_LGZx8iJn';
 
 /* ---------- product rules ----------
    Minor units (cents). 10000 = KES 100.00 */
